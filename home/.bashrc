@@ -43,9 +43,37 @@ if command -v eza >/dev/null; then
   alias ll='eza -l --icons=auto --git --group-directories-first'
   alias la='eza -la --icons=auto --git --group-directories-first'
   alias lt='eza --tree --level=2 --icons=auto'
+  alias tree='eza --tree --icons=auto'
 fi
 command -v bat >/dev/null && alias cat='bat --paging=never --style=plain'
 command -v zoxide >/dev/null && eval "$(zoxide init bash --cmd cd)"
+command -v rg >/dev/null && alias grep='rg'
+command -v fd >/dev/null && alias find='fd'
+command -v dust >/dev/null && alias du='dust'
+command -v procs >/dev/null && alias ps='procs'
+command -v btm >/dev/null && alias top='btm' && alias htop='btm'
+command -v delta >/dev/null && alias diff='delta'
+command -v sudo-rs >/dev/null && alias sudo='sudo-rs '
+if command -v rate-mirrors >/dev/null; then
+  update-mirrors() {
+    local tmp="$(mktemp)"
+    if rate-mirrors --protocol https arch > "$tmp" && [ -s "$tmp" ]; then
+      sudo cp "$tmp" /etc/pacman.d/mirrorlist && echo "Mirrorlist updated!"
+    else
+      echo "rate-mirrors failed; mirrorlist unchanged." >&2
+    fi
+    rm -f "$tmp"
+  }
+fi
+if command -v yazi >/dev/null; then
+  y() {
+    local tmp="$(mktemp -t "yazi-cwd.XXXXXX")" cwd
+    yazi "$@" --cwd-file="$tmp"
+    IFS= read -r -d '' cwd < "$tmp"
+    [ -n "$cwd" ] && [ "$cwd" != "$PWD" ] && builtin cd -- "$cwd"
+    rm -f -- "$tmp"
+  }
+fi
 
 # ── Kitty kittens ───────────────────────────────────
 if [[ $TERM == xterm-kitty ]]; then
@@ -68,8 +96,15 @@ if command -v fzf >/dev/null; then
   fi
 fi
 
+# ── atuin: Ctrl-R history search ────────────────────
+command -v atuin >/dev/null && eval "$(atuin init bash --disable-up-arrow)"
+
 # ── Prompt ──────────────────────────────────────────
 command -v starship >/dev/null && eval "$(starship init bash)"
 
 [[ ${BLE_VERSION-} ]] && ble-attach
 export PATH="$HOME/.config/composer/vendor/bin:$PATH"
+
+
+# Added by Antigravity CLI installer
+export PATH="/home/azriel/.local/bin:$PATH"

@@ -65,11 +65,39 @@ if (( $+commands[eza] )); then
   alias ll='eza -l --icons=auto --git --group-directories-first'
   alias la='eza -la --icons=auto --git --group-directories-first'
   alias lt='eza --tree --level=2 --icons=auto'
+  alias tree='eza --tree --icons=auto'
 else
   alias ls='ls --color=auto'
 fi
 (( $+commands[bat] )) && alias cat='bat --paging=never --style=plain'
 (( $+commands[zoxide] )) && eval "$(zoxide init zsh --cmd cd)"
+(( $+commands[rg] )) && alias grep='rg'
+(( $+commands[fd] )) && alias find='fd'
+(( $+commands[dust] )) && alias du='dust'
+(( $+commands[procs] )) && alias ps='procs'
+(( $+commands[btm] )) && alias top='btm' && alias htop='btm'
+(( $+commands[delta] )) && alias diff='delta'
+(( $+commands[sudo-rs] )) && alias sudo='sudo-rs '
+if (( $+commands[rate-mirrors] )); then
+  update-mirrors() {
+    local tmp="$(mktemp)"
+    if rate-mirrors --protocol https arch > "$tmp" && [ -s "$tmp" ]; then
+      sudo cp "$tmp" /etc/pacman.d/mirrorlist && echo "Mirrorlist updated!"
+    else
+      echo "rate-mirrors failed; mirrorlist unchanged." >&2
+    fi
+    rm -f "$tmp"
+  }
+fi
+if (( $+commands[yazi] )); then
+  y() {
+    local tmp="$(mktemp -t "yazi-cwd.XXXXXX")" cwd
+    yazi "$@" --cwd-file="$tmp"
+    IFS= read -r -d '' cwd < "$tmp"
+    [ -n "$cwd" ] && [ "$cwd" != "$PWD" ] && builtin cd -- "$cwd"
+    rm -f -- "$tmp"
+  }
+fi
 
 # ── Kitty kittens ───────────────────────────────────
 if [[ $TERM == xterm-kitty ]]; then
@@ -127,3 +155,7 @@ ZSH_HIGHLIGHT_STYLES[path]='fg=4,underline'
 ZSH_HIGHLIGHT_STYLES[comment]='fg=8'
 unfunction _zplug
 export PATH="$HOME/.config/composer/vendor/bin:$PATH"
+
+
+# Added by Antigravity CLI installer
+export PATH="/home/azriel/.local/bin:$PATH"
