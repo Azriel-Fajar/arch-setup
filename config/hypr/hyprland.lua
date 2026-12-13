@@ -84,6 +84,8 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("sh -c 'm=/tmp/.hypr-boot-lock-$(id -u); [ -e $m ] || { touch $m; exec hyprlock --immediate-render --no-fade-in; }'")
     hl.exec_cmd("dbus-update-activation-environment --systemd DISPLAY WAYLAND_DISPLAY XDG_CURRENT_DESKTOP")
     hl.exec_cmd("gnome-keyring-daemon --start --components=secrets")
+    -- Autologin never types a password, so open the login keyring from its TPM-sealed one
+    hl.exec_cmd(SCRIPTS .. "/keyring-tpm.sh unlock")
     hl.exec_cmd("/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1")
     hl.exec_cmd("thunar --daemon")
     -- MacShell: menu bar, Dock, Spotlight, notifications (replaces waybar + dunst). Loop restarts it if it crashes.
