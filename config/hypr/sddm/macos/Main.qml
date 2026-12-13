@@ -15,6 +15,8 @@ Rectangle {
     readonly property Item session: sessions.count > sessionIndex ? sessions.itemAt(sessionIndex) : null
     property bool busy: false
     property bool failed: false
+    // Enter on an empty field asks PAM for the fingerprint (see sddm/fingerprint.sh)
+    property bool fingerprint: false
     // Wallpaper blurs once you start typing, like the macOS lock screen
     readonly property bool blurred: pw.text.length > 0 || busy
 
@@ -22,6 +24,7 @@ Rectangle {
         if (!user || busy) return
         busy = true
         failed = false
+        fingerprint = pw.text.length === 0
         sddm.login(user.uName, pw.text, sessionIndex)
     }
 
@@ -253,7 +256,7 @@ Rectangle {
             Text {
                 anchors.centerIn: parent
                 visible: pw.text.length === 0
-                text: "Enter Password"
+                text: root.busy && root.fingerprint ? "Touch the sensor…" : "Enter Password"
                 color: Qt.rgba(1, 1, 1, 0.6)
                 font { family: root.fontFamily; pixelSize: 13 }
             }
@@ -296,7 +299,9 @@ Rectangle {
 
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: root.failed ? "Incorrect password" : (keyboard.capsLock ? "Caps Lock is on" : " ")
+            text: root.failed ? (root.fingerprint ? "Fingerprint not recognized" : "Incorrect password")
+                : keyboard.capsLock ? "Caps Lock is on"
+                : (pw.text.length === 0 && !root.busy) ? "Press Enter to use fingerprint" : " "
             color: Qt.rgba(1, 1, 1, 0.75)
             font { family: root.fontFamily; pixelSize: 12 }
         }
