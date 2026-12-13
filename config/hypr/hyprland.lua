@@ -79,6 +79,9 @@ hl.env("QS_ICON_THEME", "MacOS-Like-Dark")
 -------------------
 
 hl.on("hyprland.start", function()
+    -- SDDM autologs in at boot (sddm/autologin.sh), so lock straight away: hyprlock takes the
+    -- fingerprint or the password at once. Only the first session per boot; later SDDM logins already typed one.
+    hl.exec_cmd("sh -c 'm=/tmp/.hypr-boot-lock-$(id -u); [ -e $m ] || { touch $m; exec hyprlock --immediate-render --no-fade-in; }'")
     hl.exec_cmd("dbus-update-activation-environment --systemd DISPLAY WAYLAND_DISPLAY XDG_CURRENT_DESKTOP")
     hl.exec_cmd("gnome-keyring-daemon --start --components=secrets")
     hl.exec_cmd("/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1")
