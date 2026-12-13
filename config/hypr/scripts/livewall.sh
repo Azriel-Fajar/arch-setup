@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Live wallpaper via mpvpaper, tuned to stay cheap. Sits on top of awww, so
 # "static" mode just stops mpvpaper and the awww wallpaper shows again.
-# Usage: livewall.sh <video> | --random | --pick | --restore | --static | --toggle
+# Usage: livewall.sh <video> | --random | --pick | --restore | --static | --toggle | --watch
 set -uo pipefail
 
 LIVE_DIR="$HOME/Videos/LiveWallpapers"
@@ -9,7 +9,7 @@ CACHE="${XDG_CACHE_HOME:-$HOME/.cache}"
 STATE="$CACHE/current-livewall"   # last live video
 MODE="$CACHE/wallpaper-mode"      # live | static
 THUMBS="$CACHE/livewall-thumbs"
-OPT="$CACHE/livewall-opt"         # 1920x1200 30fps copy: what mpvpaper plays
+OPT="$CACHE/livewall-opt"         # 1920x1200 copy (source fps, max 60): what mpvpaper plays
 SMALL="$CACHE/livewall-small"     # 480x300 12fps copy: what MacShell's glass refracts
 GLASS="$CACHE/livewall-glass"     # holds the small copy's path while live, empty when static
 
@@ -30,21 +30,42 @@ pick_vid() {
     done | rofi -dmenu -i -show-icons -p "Live wallpaper" -theme ~/.config/rofi/wallpaper-grid.rasi
 }
 
-# Build the optimized + small copies once, in the background; then point the glass at the small one
+# Build the optimized + small copies for one video (skips ones already built). Writes via .tmp so a
+# half-finished encode is never mistaken for a good copy.
+build_copies() {  # video
+    local v=$1 base fps
+    base=$(basename "${v%.*}").mp4
+    mkdir -p "$OPT" "$SMALL"
+    # keep the source frame rate, capped at 60
+    fps=$(ffprobe -v error -select_streams v:0 -show_entries stream=r_frame_rate -of csv=p=0 "$v" | awk -F/ '{f=$1/($2?$2:1); print (f>60?60:f)}')
+    [ -s "$OPT/$base" ] || { ffmpeg -loglevel error -y -i "$v" -an -r "${fps:-30}" \
+        -vf "scale=1920:1200:force_original_aspect_ratio=increase,crop=1920:1200" \
+        -c:v libx264 -preset medium -crf 26 -pix_fmt yuv420p -f mp4 "$OPT/$base.tmp" && mv "$OPT/$base.tmp" "$OPT/$base"; }
+    [ -s "$SMALL/$base" ] || { ffmpeg -loglevel error -y -i "$v" -an -r 12 \
+        -vf "scale=480:300:force_original_aspect_ratio=increase,crop=480:300" \
+        -c:v libx264 -preset fast -crf 30 -pix_fmt yuv420p -f mp4 "$SMALL/$base.tmp" && mv "$SMALL/$base.tmp" "$SMALL/$base"; }
+}
+
+# Build the copies in the background; then point the glass at the small one
 glass_sync() {  # video, or "" for static
     local v=$1 base
     if [ -z "$v" ]; then : > "$GLASS"; return; fi
     base=$(basename "${v%.*}").mp4
     (
-        mkdir -p "$OPT" "$SMALL"
-        [ -s "$OPT/$base" ] || ffmpeg -loglevel error -y -i "$v" -an -r 30 \
-            -vf "scale=1920:1200:force_original_aspect_ratio=increase,crop=1920:1200" \
-            -c:v libx264 -preset medium -crf 26 -pix_fmt yuv420p "$OPT/$base"
-        [ -s "$SMALL/$base" ] || ffmpeg -loglevel error -y -i "$v" -an -r 12 \
-            -vf "scale=480:300:force_original_aspect_ratio=increase,crop=480:300" \
-            -c:v libx264 -preset fast -crf 30 -pix_fmt yuv420p "$SMALL/$base"
+        build_copies "$v"
         [ "$(cat "$MODE" 2>/dev/null)" = live ] && printf '%s' "$SMALL/$base" > "$GLASS"
     ) </dev/null >/dev/null 2>&1 &
+}
+
+# Convert every video already in LIVE_DIR, then convert new ones as they land
+watch_dir() {
+    mkdir -p "$LIVE_DIR"
+    list_vids | while IFS= read -r f; do build_copies "$f" </dev/null; done
+    inotifywait -m -q -e close_write -e moved_to --format '%f' "$LIVE_DIR" | while IFS= read -r name; do
+        case "${name,,}" in
+            *.mp4 | *.webm | *.mkv | *.gif) build_copies "$LIVE_DIR/$name" </dev/null ;;
+        esac
+    done
 }
 
 play() {
@@ -113,13 +134,14 @@ case "${1:-}" in
         for _ in $(seq 50); do awww query >/dev/null 2>&1 && break; sleep 0.1; done
         v=${current:-$(list_vids | head -n1)}
         [ -n "$v" ] && play "$v" ;;
+    --watch) watch_dir ;;
     --static) set_static ;;
     --toggle)
         if [ "$(cat "$MODE" 2>/dev/null)" = live ]; then
             set_static; retheme "$(cat "$CACHE/current-wallpaper" 2>/dev/null)"
         else set_live "${current:-$(list_vids | head -n1)}"; fi ;;
     "" | -h | --help)
-        echo "Usage: $(basename "$0") <video> | --random | --pick | --restore | --static | --toggle" >&2
+        echo "Usage: $(basename "$0") <video> | --random | --pick | --restore | --static | --toggle | --watch" >&2
         exit 2 ;;
     *) set_live "$1" ;;
 esac

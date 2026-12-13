@@ -31,8 +31,34 @@ extend)
     # Place external to the right of the internal panel.
     WIDTH=$(hyprctl -j monitors all | jq -r --arg int "$INTERNAL" \
         '.[] | select(.name == $int) | .width')
+    # Skip when already extended: no reload, no flicker on the external display.
+    MIRRORED=$(hyprctl -j monitors all | jq -r --arg ext "$EXT" '.[] | select(.name == $ext) | .mirrorOf')
+    [ "$MIRRORED" = "none" ] && { notify "Already extended"; exit 0; }
     apply "output = '$EXT', mode = '1920x1080@60', position = '${WIDTH}x0', scale = 1"
+    # eval alone doesn't drop an active mirror; reload (override file is kept) does.
+    hyprctl reload
     notify "Extending to $EXT (right of $INTERNAL)"
+    ;;
+internal)
+    EXT=$(external)
+    if [ -n "$EXT" ]; then
+        cat > "$OVERRIDE" <<EOF
+hl.monitor({ output = '$INTERNAL', mode = 'preferred', position = '0x0', scale = 1 })
+hl.monitor({ output = '$EXT', disable = true })
+EOF
+        hyprctl reload >/dev/null
+    fi
+    notify "PC screen only ($INTERNAL)"
+    ;;
+external)
+    EXT=$(external)
+    [ -z "$EXT" ] && { notify "No external display connected"; exit 0; }
+    cat > "$OVERRIDE" <<EOF
+hl.monitor({ output = '$EXT', mode = 'preferred', position = '0x0', scale = 1 })
+hl.monitor({ output = '$INTERNAL', disable = true })
+EOF
+    hyprctl reload >/dev/null
+    notify "Second screen only ($EXT)"
     ;;
 reset)
     rm -f "$OVERRIDE"
@@ -40,7 +66,7 @@ reset)
     notify "Reloaded monitors.lua"
     ;;
 *)
-    echo "usage: $(basename "$0") mirror|extend|reset" >&2
+    echo "usage: $(basename "$0") mirror|extend|internal|external|reset" >&2
     exit 1
     ;;
 esac

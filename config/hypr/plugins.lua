@@ -104,6 +104,8 @@ if hl.plugin.overview then
         switchOnDrop            = true,
         -- 4-finger gestures are bound in hyprland.lua; keep the 3-finger workspace swipe untouched
         disableGestures         = true,
+        -- no workspace switching by 2-finger / mouse scroll while the overview is open
+        autoScroll              = false,
     } } })
 end
 
@@ -133,8 +135,8 @@ if hl.plugin.hyprglass then
         tint_color     = tonumber(C.glass_tint) or 0,
         layers = {
             enabled = 1,
-            -- re-render on every frame something behind changes (default caps at 30 fps); static scenes stay free
-            live_resample_fps = 0,
+            -- cap resampling to 24 fps so live wallpaper / workspace slides don't saturate the iGPU
+            live_resample_fps = 24,
         },
     } } })
 
@@ -146,8 +148,8 @@ if hl.plugin.hyprglass then
         inherits = "pomme",
         blur_strength = 0.1, blur_iterations = 1, chromatic_aberration = 0, contrast = 1.0, saturation = 1.5,
         bevel_strength = 0.85, bevel_size = 1.5, bevel_tint = 0.25, specular_strength = 0.5, fresnel_strength = 0.15,
-        -- upstream lens edge (replaces the fork's displacement rim): crisp bend at the rim, flat center
-        edge_height = 40, edge_thickness_px = 16, fresnel_reflection = 0.3,
+        -- convex squircle lens edge: seamless C2 transition from rim into flat center
+        edge_height = 36, edge_thickness_px = 20, fresnel_reflection = 0.22,
         -- dark: + adaptive tint (darken over bright content, lift over dark) so the glass never goes flat
         dark  = { tint_color = 0, brightness = 0.85, contrast = 1.0, saturation = 1.5, adaptive_dim = 0.2, adaptive_boost = 0.1 },
         light = { tint_color = 0, brightness = 1.2,  contrast = 1.0, saturation = 1.5 },
@@ -158,9 +160,9 @@ if hl.plugin.hyprglass then
     -- edge_thickness_px: a fixed rim, so the small workspace pill gets the same edge as a big menu
     -- wide lens rim + bright bevel = Apple's thick-glass edge (the fork's displacement rim is gone on upstream)
     -- squircle bezel + rim light live in the shader (~/.local/src/HyprGlass, src/Shaders.hpp LENS EDGE)
-    hg.preset("macshellpanel", { inherits = "macshell", blur_strength = 0.2, blur_iterations = 1, edge_thickness_px = 12,
-        edge_height = 24, refraction_strength = 1.0, chromatic_aberration = 0.6, fresnel_reflection = 0.2,
-        bevel_strength = 0.6, specular_strength = 0.6, specular_angle = -45 })
+    hg.preset("macshellpanel", { inherits = "macshell", blur_strength = 0.2, blur_iterations = 1, edge_thickness_px = 20,
+        edge_height = 24, refraction_strength = 0.72, chromatic_aberration = 0.28, fresnel_reflection = 0.18,
+        bevel_strength = 0.55, specular_strength = 0.55, specular_angle = -45 })
 
     -- MacShell layers: menu bar (macbarbg), Dock, popovers/menus/Control Center (macbar), Spotlight (macspot),
     -- Alt+Tab switcher (macswitch), wallpaper picker (macwall)

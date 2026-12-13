@@ -20,18 +20,19 @@ hl.config({
         fullscreen_opacity = 1.0,
 
         blur = {
-            enabled    = true,
-            size       = 8,
-            passes     = 3,
-            noise      = 0.02,
-            brightness = 0.9,
-            vibrancy   = 0.2,
-            popups     = true,
+            enabled           = true,
+            size              = 7,
+            passes            = 2,
+            new_optimizations = true,
+            noise             = 0.02,
+            brightness        = 0.9,
+            vibrancy          = 0.2,
+            popups            = false,
         },
 
         shadow = {
             enabled      = true,
-            range        = 25,
+            range        = 18,
             render_power = 3,
             color        = C.shadow_a,
         },
@@ -42,9 +43,10 @@ hl.config({
     },
 })
 
-hl.curve("glass",   { type = "bezier", points = { { 0.22, 1 },   { 0.36, 1 } } })
+hl.curve("glass",    { type = "bezier", points = { { 0.22, 1 },   { 0.36, 1 } } })
+hl.curve("wsSlide",  { type = "bezier", points = { { 0.16, 1 },   { 0.3, 1 } } })
 hl.curve("overshot", { type = "bezier", points = { { 0.05, 0.9 }, { 0.1, 1.1 } } })
-hl.curve("linear",  { type = "bezier", points = { { 0, 0 },      { 1, 1 } } })
+hl.curve("linear",   { type = "bezier", points = { { 0, 0 },      { 1, 1 } } })
 
 hl.animation({ leaf = "windows",     enabled = true, speed = 5, bezier = "overshot", style = "popin 80%" })
 hl.animation({ leaf = "windowsOut",  enabled = true, speed = 4, bezier = "glass",    style = "popin 80%" })
@@ -54,8 +56,8 @@ hl.animation({ leaf = "border",      enabled = true, speed = 8, bezier = "glass"
 hl.animation({ leaf = "borderangle", enabled = true, speed = 8, bezier = "glass" })
 hl.animation({ leaf = "fade",        enabled = true, speed = 4, bezier = "glass" })
 hl.animation({ leaf = "layers",      enabled = true, speed = 4, bezier = "glass", style = "slide" })
--- 300 ms: the glass stack renders at ~30 fps during a switch on this throttled UHD 620, so keep it short
-hl.animation({ leaf = "workspaces",  enabled = true, speed = 3, bezier = "glass", style = "slidefade 15%" })
+-- Full horizontal workspace slide with smooth Apple-style ease-out expo cubic-bezier
+hl.animation({ leaf = "workspaces",  enabled = true, speed = 4.2, bezier = "wsSlide", style = "slide" })
 
 -- Stay fully opaque: browsers, media, games, image viewers
 hl.window_rule({ name = "opaque-apps", match = { class = "^(firefox|google-chrome|Google-chrome|chromium|brave-browser|mpv|vlc|imv|org.gnome.Loupe|org.kde.gwenview|org.vinegarhq.Sober|steam)$" }, opaque = true })
@@ -66,6 +68,9 @@ hl.window_rule({ name = "opaque-video", match = { content = 2 }, opaque = true }
 hl.window_rule({ name = "opaque-game-content", match = { content = 3 }, opaque = true })
 -- Kitty handles its own transparency (background_opacity in kitty.conf) so text stays crisp
 hl.window_rule({ name = "opaque-kitty", match = { class = "^(kitty)$" }, opaque = true })
+
+-- Live wallpaper (mpvpaper) fades in/out instead of sliding like other layers
+hl.layer_rule({ name = "livewall-fade", match = { namespace = "^(mpvpaper)$" }, animation = "fade" })
 
 -- Blur behind bar, launcher and notifications
 hl.layer_rule({ name = "blur-panels", match = { namespace = "^(waybar|rofi|notifications|logout_dialog)$" }, blur = true })

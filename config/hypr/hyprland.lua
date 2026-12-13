@@ -39,7 +39,8 @@ WINCTL = SCRIPTS .. "/winctl.sh"
 -- Fallback for any output; nwg-displays (Super+Alt+P) writes monitors.lua
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1 })
 optional("monitors")
-hl.monitor({ output = "HDMI-A-1", mode = "1920x1080@60", position = "auto-right", scale = 1 })
+hl.monitor({ output = "eDP-1", mode = "preferred", position = "0x0", scale = 1 })
+hl.monitor({ output = "HDMI-A-1", mode = "1920x1080@60", position = "1920x0", scale = 1 })
 hl.monitor({ output = "desc:Xiaomi Corporation Mi Monitor", mode = "1920x1080@200", position = "auto", scale = 1 })
 -- Runtime mirror/extend from scripts/display-toggle.sh (tmpfs: cleared on logout). Usually absent.
 local override = RUNTIME .. "/hypr-display-override.lua"
@@ -85,7 +86,6 @@ hl.on("hyprland.start", function()
     -- MacShell: menu bar, Dock, Spotlight, notifications (replaces waybar + dunst). Loop restarts it if it crashes.
     hl.exec_cmd("sh -c 'while :; do qs -c MacShell; echo \"$(date +%T) qs exited with $?\" >> \"$XDG_RUNTIME_DIR/macshell-exits.log\"; sleep 1; done'")
     hl.exec_cmd(SCRIPTS .. "/reap.sh")
-    hl.exec_cmd("blueman-applet")
     hl.exec_cmd("udiskie --automount --notify --no-tray")
     hl.exec_cmd("bluetoothctl power off")
     hl.exec_cmd("wl-paste --type text --watch cliphist store")
@@ -93,6 +93,7 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("awww-daemon")
     hl.exec_cmd(SCRIPTS .. "/wallpaper.sh --restore")
     hl.exec_cmd(SCRIPTS .. "/livewall.sh --restore")
+    hl.exec_cmd(SCRIPTS .. "/livewall.sh --watch")
     hl.exec_cmd(SCRIPTS .. "/wallpaper-hotplug.sh")
     hl.exec_cmd(WINCTL .. " daemon")
 end)
@@ -107,6 +108,10 @@ hl.config({
         disable_hyprland_logo    = true,
         disable_splash_rendering = true,
         force_default_wallpaper  = 0,
+    },
+    render = {
+        -- Triple-buffered render scheduling: prevents 60->30 fps frame drops during workspace slides under heavy load
+        new_render_scheduling = true,
     },
     cursor = {
         no_hardware_cursors = true,
@@ -214,8 +219,8 @@ for i = 1, 10 do
     hl.bind(mod .. " + SHIFT + " .. key,     hl.dsp.window.move({ workspace = tostring(i) }))
 end
 
--- Display management
-hl.bind(mod .. " + P",         exec(SCRIPTS .. "/display-toggle.sh extend"))
+-- Display management (Super+P opens Windows-style Project & Wireless Cast popover)
+hl.bind(mod .. " + P",         qs("display toggle"))
 hl.bind(mod .. " + SHIFT + P", exec(SCRIPTS .. "/display-toggle.sh mirror"))
 hl.bind(mod .. " + CTRL + P",  exec(SCRIPTS .. "/display-toggle.sh reset"))
 hl.bind(mod .. " + ALT + P",   exec("nwg-displays"))
@@ -225,8 +230,12 @@ hl.bind("XF86AudioRaiseVolume",  exec("wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SI
 hl.bind("XF86AudioLowerVolume",  exec("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"),        { locked = true, repeating = true })
 hl.bind("XF86AudioMute",         exec("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"),       { locked = true })
 hl.bind("XF86AudioMicMute",      exec("wpctl set-mute @DEFAULT_SOURCE@ toggle"),           { locked = true })
-hl.bind("XF86MonBrightnessUp",   exec("brightnessctl set +10%"),                           { locked = true, repeating = true })
-hl.bind("XF86MonBrightnessDown", exec("brightnessctl set 10%-"),                           { locked = true, repeating = true })
+hl.bind("XF86MonBrightnessUp",   exec(SCRIPTS .. "/brightness.sh up"),                     { locked = true, repeating = true })
+hl.bind("XF86MonBrightnessDown", exec(SCRIPTS .. "/brightness.sh down"),                   { locked = true, repeating = true })
+
+-- Lid switch: Mac-like smart stay-awake while active, auto-suspend once idle
+hl.bind("switch:on:Lid Switch",  exec(SCRIPTS .. "/lid.sh close"), { locked = true })
+hl.bind("switch:off:Lid Switch", exec(SCRIPTS .. "/lid.sh open"),  { locked = true })
 
 
 ----------------------
