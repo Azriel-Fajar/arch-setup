@@ -426,18 +426,14 @@ desk() {
     ws=$(hyprctl activeworkspace -j | jq .id)
     flag="$RUN/desk-$ws"
     case $1 in
-        toggle)
-            if [ -f "$RUN/overview" ]; then rm -f "$RUN/overview"; lua "hl.plugin.overview.close()"
-            else touch "$RUN/overview"; lua "hl.plugin.overview.open()"; fi ;;
+        toggle) ;;  # Hyprspace overview disabled (MacExpose replaces it)
         up)
             if [ -f "$flag" ]; then  # desktop shown: bring the windows back
                 rm -f "$flag"
                 for a in $(hyprctl clients -j | jq -r --arg w "special:desk$ws" '.[] | select(.workspace.name == $w) | .address'); do
                     dsp "hl.dsp.window.move({ workspace = '$ws', follow = false, window = 'address:$a' })"
                 done
-            else
-                touch "$RUN/overview"; lua "hl.plugin.overview.open()"
-            fi ;;
+            fi ;;  # no desk flag: nothing to restore (Hyprspace overview disabled)
         down)
             if [ -f "$RUN/overview" ]; then
                 rm -f "$RUN/overview"; lua "hl.plugin.overview.close()"

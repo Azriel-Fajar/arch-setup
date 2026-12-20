@@ -88,8 +88,8 @@ hl.on("hyprland.start", function()
     hl.exec_cmd(SCRIPTS .. "/keyring-tpm.sh unlock")
     hl.exec_cmd("/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1")
     hl.exec_cmd("thunar --daemon")
-    -- MacShell: menu bar, Dock, Spotlight, notifications (replaces waybar + dunst). Loop restarts it if it crashes.
-    hl.exec_cmd("sh -c 'while :; do qs -c MacShell; echo \"$(date +%T) qs exited with $?\" >> \"$XDG_RUNTIME_DIR/macshell-exits.log\"; sleep 1; done'")
+    -- MacShell: menu bar, Dock, Spotlight, notifications (replaces waybar + dunst). Restarted if it crashes or hangs.
+    hl.exec_cmd(SCRIPTS .. "/macshell.sh")
     hl.exec_cmd(SCRIPTS .. "/reap.sh")
     hl.exec_cmd("udiskie --automount --notify --no-tray")
     hl.exec_cmd("bluetoothctl power off")
@@ -138,11 +138,14 @@ hl.config({
     },
 })
 
--- 3-finger swipe left/right switches workspace
+-- 3-finger swipe left/right switches workspace; up brings back windows hidden by swipe down, else opens MacExpose (apps/workspaces), down closes it or shows desktop
 hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
--- winctl tracks whether the overview is open: 4-finger down closes it, or shows the desktop when it's closed
-hl.gesture({ fingers = 3, direction = "up",   action = function() hl.exec_cmd(WINCTL .. " desk up") end })
-hl.gesture({ fingers = 3, direction = "down", action = function() hl.exec_cmd(WINCTL .. " desk down") end })
+hl.gesture({ fingers = 3, direction = "up",   action = function()
+    hl.exec_cmd("sh -c 'if [ -f \"${XDG_RUNTIME_DIR:-/tmp}/hypr-winctl/desk-$(hyprctl activeworkspace -j | jq .id)\" ]; then " .. WINCTL .. " desk up; else qs -c MacShell ipc call expose open; fi'")
+end })
+hl.gesture({ fingers = 3, direction = "down", action = function()
+    hl.exec_cmd("sh -c 'if [ -f \"${XDG_RUNTIME_DIR:-/tmp}/hypr-winctl/expose\" ]; then qs -c MacShell ipc call expose close; else " .. WINCTL .. " desk down; fi'")
+end })
 
 
 ------------------
@@ -151,7 +154,8 @@ hl.gesture({ fingers = 3, direction = "down", action = function() hl.exec_cmd(WI
 
 local mod = "SUPER"
 local function exec(cmd) return hl.dsp.exec_cmd(cmd) end
-local function qs(call) return exec("qs -c MacShell ipc call " .. call) end
+-- timeout: if qs hangs, binds must not pile up stuck ipc calls
+local function qs(call) return exec("timeout 3 qs -c MacShell ipc call " .. call) end
 
 hl.bind(mod .. " + Return", exec("kitty"))
 hl.bind(mod .. " + grave",  exec("kitten quick-access-terminal"))

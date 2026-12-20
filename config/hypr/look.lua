@@ -44,7 +44,7 @@ hl.config({
 })
 
 hl.curve("glass",    { type = "bezier", points = { { 0.22, 1 },   { 0.36, 1 } } })
-hl.curve("wsSlide",  { type = "bezier", points = { { 0.16, 1 },   { 0.3, 1 } } })
+hl.curve("wsSlide",  { type = "bezier", points = { { 0.19, 1 },   { 0.22, 1 } } })
 hl.curve("overshot", { type = "bezier", points = { { 0.05, 0.9 }, { 0.1, 1.1 } } })
 hl.curve("linear",   { type = "bezier", points = { { 0, 0 },      { 1, 1 } } })
 
@@ -56,8 +56,8 @@ hl.animation({ leaf = "border",      enabled = true, speed = 8, bezier = "glass"
 hl.animation({ leaf = "borderangle", enabled = true, speed = 8, bezier = "glass" })
 hl.animation({ leaf = "fade",        enabled = true, speed = 4, bezier = "glass" })
 hl.animation({ leaf = "layers",      enabled = true, speed = 4, bezier = "glass", style = "slide" })
--- Full horizontal workspace slide with smooth Apple-style ease-out expo cubic-bezier
-hl.animation({ leaf = "workspaces",  enabled = true, speed = 4.2, bezier = "wsSlide", style = "slide" })
+-- Horizontal workspace slide, ease-out expo (fast start, soft landing) at 300ms so it feels snappy
+hl.animation({ leaf = "workspaces",  enabled = true, speed = 3, bezier = "wsSlide", style = "slide" })
 
 -- Stay fully opaque: browsers, media, games, image viewers
 hl.window_rule({ name = "opaque-apps", match = { class = "^(firefox|google-chrome|Google-chrome|chromium|brave-browser|mpv|vlc|imv|org.gnome.Loupe|org.kde.gwenview|org.vinegarhq.Sober|steam)$" }, opaque = true })
@@ -73,11 +73,11 @@ hl.window_rule({ name = "opaque-kitty", match = { class = "^(kitty)$" }, opaque 
 hl.layer_rule({ name = "livewall-fade", match = { namespace = "^(mpvpaper)$" }, animation = "fade" })
 
 -- Blur behind bar, launcher and notifications
-hl.layer_rule({ name = "blur-panels", match = { namespace = "^(waybar|rofi|notifications|logout_dialog)$" }, blur = true })
+hl.layer_rule({ name = "blur-panels", match = { namespace = "^(waybar|rofi|notifications|logout_dialog|macexpose)$" }, blur = true })
 hl.layer_rule({ name = "alpha-panels", match = { namespace = "^(waybar|rofi|notifications)$" }, ignore_alpha = 0.3 })
 -- Kitty drop-down terminal (kitten quick-access-terminal)
 hl.layer_rule({ name = "blur-quick-terminal", match = { namespace = "^(kitty-quick-access)$" }, blur = true })
 
 -- MacShell (quickshell): HyprGlass (plugins.lua) draws all its glass, so no Hyprland blur here: it would be
 -- drawn into the layer on top of the glass (and from a stale cached wallpaper blur). No fade on the screenshot picker.
-hl.layer_rule({ name = "macshell-no-anim", match = { namespace = "^(macdock|macspot|macbarbg|macshot|macswitch)$" }, no_anim = true })
+hl.layer_rule({ name = "macshell-no-anim", match = { namespace = "^(macdock|macspot|macbarbg|macshot|macswitch|macexpose)$" }, no_anim = true })
