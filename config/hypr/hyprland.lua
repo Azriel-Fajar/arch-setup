@@ -81,7 +81,7 @@ hl.env("QS_ICON_THEME", "MacOS-Like-Dark")
 hl.on("hyprland.start", function()
     -- SDDM autologs in at boot (sddm/autologin.sh), so lock straight away: hyprlock takes the
     -- fingerprint or the password at once. Only the first session per boot; later SDDM logins already typed one.
-    hl.exec_cmd("sh -c 'm=/tmp/.hypr-boot-lock-$(id -u); [ -e $m ] || { touch $m; exec hyprlock --immediate-render --no-fade-in; }'")
+    hl.exec_cmd("sh -c 'm=/tmp/.hypr-boot-lock-$(id -u); [ -e $m ] || { touch $m; exec hyprlock --verbose --immediate-render --no-fade-in >\"$XDG_RUNTIME_DIR/hyprlock-boot.log\" 2>&1; }'")
     hl.exec_cmd("dbus-update-activation-environment --systemd DISPLAY WAYLAND_DISPLAY XDG_CURRENT_DESKTOP")
     hl.exec_cmd("gnome-keyring-daemon --start --components=secrets")
     -- Autologin never types a password, so open the login keyring from its TPM-sealed one
@@ -100,6 +100,8 @@ hl.on("hyprland.start", function()
     hl.exec_cmd(SCRIPTS .. "/livewall.sh --restore")
     hl.exec_cmd(SCRIPTS .. "/livewall.sh --watch")
     hl.exec_cmd(SCRIPTS .. "/wallpaper-hotplug.sh")
+    -- Hotel/cafe Wi-Fi: open the sign-in page in the browser when NetworkManager detects a captive portal
+    hl.exec_cmd(SCRIPTS .. "/captive-portal.sh")
     hl.exec_cmd(WINCTL .. " daemon")
 end)
 

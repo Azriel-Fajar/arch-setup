@@ -37,6 +37,7 @@ image/svg+xml=org.kde.gwenview.desktop
 image/svg+xml-compressed=org.kde.gwenview.desktop
 x-scheme-handler/antigravity=antigravity.desktop
 text/plain=com.microsoft.VSCode.desktop
+x-scheme-handler/t3code=com.t3tools.T3Code.desktop
 
 [Added Associations]
 text/x-csrc=code.desktop;
