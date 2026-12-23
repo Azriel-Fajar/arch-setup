@@ -1,0 +1,386 @@
+diff --git a/src/BackgroundDamageObserver.cpp b/src/BackgroundDamageObserver.cpp
+index 2e2a2d7..26992ad 100644
+--- a/src/BackgroundDamageObserver.cpp
++++ b/src/BackgroundDamageObserver.cpp
+@@ -239,7 +239,7 @@ namespace {
+             const auto  monitor  = layer->m_monitor.lock();
+             const float monScale = monitor ? monitor->m_scale : 1.0f;
+             CBox sampleBox;
+-            if (state->resolveMaskSource() == CGlassLayerSurface::EMaskSource::PROTOCOL_REGION) {
++            if (state->limitedToRegion()) {
+                 const auto regionBox = state->regionBoundingBoxGlobal();
+                 if (!regionBox)
+                     continue; // no region to invalidate against
+diff --git a/src/GlassLayerSurface.cpp b/src/GlassLayerSurface.cpp
+index 9f2f9dc..4997f6d 100644
+--- a/src/GlassLayerSurface.cpp
++++ b/src/GlassLayerSurface.cpp
+@@ -209,6 +209,9 @@ CGlassLayerSurface::EMaskSource CGlassLayerSurface::resolveMaskSource() const {
+         case ELayerMaskMode::REGION:
+             return (hasEffect && !regionEmpty) ? EMaskSource::PROTOCOL_REGION : EMaskSource::NONE;
+         case ELayerMaskMode::CONTOUR:
++            // a client that says where its glass goes, and has none right now, costs nothing
++            if (hasEffect && regionEmpty)
++                return EMaskSource::NONE;
+             return g_pGlobalState->contourUnavailable ? EMaskSource::ALPHA_THRESHOLD : EMaskSource::CONTOUR;
+         case ELayerMaskMode::AUTO:
+         default:
+@@ -218,6 +221,14 @@ CGlassLayerSurface::EMaskSource CGlassLayerSurface::resolveMaskSource() const {
+     }
+ }
+ 
++bool CGlassLayerSurface::limitedToRegion() const {
++    const auto source = resolveMaskSource();
++    if (source == EMaskSource::PROTOCOL_REGION)
++        return true;
++    const auto wlSurface = contentRoot();
++    return source == EMaskSource::CONTOUR && wlSurface && wlSurface->m_hasBackgroundEffect;
++}
++
+ bool CGlassLayerSurface::liveResampleEnabled() const {
+     // the layer's policy: a popup has no live_resample of its own
+     return settingsChain().first(&SSurfaceGlassSettings::liveResample).value_or(false);
+@@ -318,6 +329,13 @@ void CGlassLayerSurface::damageSampleRegion() {
+     const auto monitor = layerSurface->m_monitor.lock();
+     const float scale = monitor ? monitor->m_scale : 1.0f;
+     auto& box = *glassBox;
++    if (limitedToRegion()) {
++        const auto regionBox = regionBoundingBoxGlobal();
++        if (!regionBox)
++            return;
++        box = *regionBox;
++        box.expand((CONTOUR_REGION_MARGIN_PX + CONTOUR_REGION_GRID_PX) / scale);
++    }
+     box.expand(GlassRenderer::SAMPLE_PADDING_PX / scale).noNegativeSize();
+     if (box.w > 0.0 && box.h > 0.0 &&
+         std::isfinite(box.x) && std::isfinite(box.y) && std::isfinite(box.w) && std::isfinite(box.h))
+@@ -387,10 +405,20 @@ void CGlassLayerSurface::flushDeferredResample(std::chrono::steady_clock::time_p
+ }
+ 
+ std::optional<CBox> CGlassLayerSurface::sampleRegionBox(PHLMONITOR monitor, const CBox& layerBox) const {
+-    if (resolveMaskSource() != EMaskSource::PROTOCOL_REGION)
++    if (!limitedToRegion())
+         return std::nullopt;
+ 
+-    return regionBoundingBoxAbsolute(monitor, layerBox);
++    const auto regionBox = regionBoundingBoxAbsolute(monitor, layerBox);
++    if (!regionBox || resolveMaskSource() != EMaskSource::CONTOUR)
++        return regionBox;
++
++    const auto down = [](double v) { return std::floor(v / CONTOUR_REGION_GRID_PX) * CONTOUR_REGION_GRID_PX; };
++    const auto up   = [](double v) { return std::ceil(v / CONTOUR_REGION_GRID_PX) * CONTOUR_REGION_GRID_PX; };
++    const double x0 = down(regionBox->x - layerBox.x - CONTOUR_REGION_MARGIN_PX);
++    const double y0 = down(regionBox->y - layerBox.y - CONTOUR_REGION_MARGIN_PX);
++    const double x1 = up(regionBox->x + regionBox->w - layerBox.x + CONTOUR_REGION_MARGIN_PX);
++    const double y1 = up(regionBox->y + regionBox->h - layerBox.y + CONTOUR_REGION_MARGIN_PX);
++    return CBox{layerBox.x + x0, layerBox.y + y0, x1 - x0, y1 - y0}.intersection(layerBox);
+ }
+ 
+ bool CGlassLayerSurface::wantsBackgroundResample(PHLMONITOR monitor, const CBox& layerBox, bool xray) const {
+@@ -575,6 +603,9 @@ std::optional<Contour::SBuildKey> CGlassLayerSurface::contourBuildKey(PHLMONITOR
+     if (!monitor)
+         return std::nullopt;
+ 
++    // The field only covers the client's blur region when it sends one
++    const CBox fieldBox = sampleRegionBox(monitor, layerBox).value_or(layerBox);
++
+     // makePlan() refuses any box past this size; a client-sized box past it, or that far off
+     // the screen, must not reach the int conversions below.
+     constexpr double LARGEST_FIELD_BOX = static_cast<double>(Contour::MAX_FIELD_SIDE) * Contour::MAX_DIVISOR;
+@@ -594,9 +625,10 @@ std::optional<Contour::SBuildKey> CGlassLayerSurface::contourBuildKey(PHLMONITOR
+                           reference;
+     const float rimPx = std::max(resolvePresetFloat(resolveContext, &SPresetValues::bevelSize, &SOverridableConfig::bevelSize) * scale, 1.0f);
+ 
+-    const auto plan = Contour::makePlan(boxWidth, boxHeight, bezelPx, rimPx, scale);
++    auto plan = Contour::makePlan(static_cast<int>(fieldBox.w), static_cast<int>(fieldBox.h), bezelPx, rimPx, scale);
+     if (!plan)
+         return std::nullopt;
++    plan->referencePx = reference; // the layer's, whatever part of it the field covers
+ 
+     // Part of the box off the screen was never drawn: what the field saw there depends on where the box sits.
+     const bool onScreen = layerBox.x >= 0.0 && layerBox.y >= 0.0 && layerBox.x + layerBox.w <= targetSize.x &&
+@@ -645,13 +677,14 @@ bool CGlassLayerSurface::attachContour(Render::CRenderContext& ctx, PHLMONITOR m
+     if (!key)
+         return false;
+ 
+-    const auto& plan = key->plan;
++    const auto& plan     = key->plan;
++    const CBox  fieldBox = sampleRegionBox(monitor, layerBox).value_or(layerBox);
+     m_contour.request();
+ 
+     if (m_contour.wantsBuild(*key)) {
+         // The temp FBO only holds what this frame redrew: a field needs all of the layer in it.
+-        if (GlassRenderer::damageCoversBox(layerBox, target, ctx.m_data.damage)) {
+-            if (!m_contour.build(ctx, *key, tempTarget, layerBox, alpha, target) && g_pGlobalState->contourUnavailable)
++        if (GlassRenderer::damageCoversBox(fieldBox, target, ctx.m_data.damage)) {
++            if (!m_contour.build(ctx, *key, tempTarget, fieldBox, alpha, target) && g_pGlobalState->contourUnavailable)
+                 return false;
+         } else if (m_contour.noteUncoveredFrame())
+             damageSampleRegion();
+@@ -664,11 +697,41 @@ bool CGlassLayerSurface::attachContour(Render::CRenderContext& ctx, PHLMONITOR m
+     maskInfo.contourTextureId   = m_contour.framebuffer()->getTexture()->m_texID;
+     maskInfo.contourUVScale     = {layerBox.w / (static_cast<double>(plan.fieldWidth) * plan.divisor),
+                                    layerBox.h / (static_cast<double>(plan.fieldHeight) * plan.divisor)};
++    maskInfo.contourUVOffset    = {(fieldBox.x - layerBox.x) / (static_cast<double>(plan.fieldWidth) * plan.divisor),
++                                   (fieldBox.y - layerBox.y) / (static_cast<double>(plan.fieldHeight) * plan.divisor)};
+     maskInfo.contourReferencePx = plan.referencePx;
+     maskInfo.contourReachPx     = plan.reachPx;
+     return true;
+ }
+ 
++namespace {
++struct SRoundedBox {
++    CBox  box;
++    float radius = 0.0f;
++};
++
++// The rounded box a region describes, or nullopt when it is any other shape. Its rows are
++// centred and stacked without gaps; what the four corners leave out, (4 - pi) r^2, gives the radius.
++std::optional<SRoundedBox> roundedBoxOf(const CRegion& region) {
++    const auto extents = region.copy().getExtents();
++    if (extents.w <= 0.0 || extents.h <= 0.0)
++        return std::nullopt;
++
++    double covered = 0.0, area = 0.0;
++    for (const auto& r : region.getRects()) {
++        const double left = r.x1 - extents.x, right = extents.x + extents.w - r.x2;
++        if (std::abs(left - right) > 2.0 || left > extents.h / 2.0 + 2.0)
++            return std::nullopt;
++        covered += r.y2 - r.y1;
++        area += static_cast<double>(r.x2 - r.x1) * (r.y2 - r.y1);
++    }
++    if (std::abs(covered - extents.h) > 0.5) // a gap: more than one shape
++        return std::nullopt;
++    const double radius = std::sqrt(std::max(extents.w * extents.h - area, 0.0) / (4.0 - M_PI));
++    return SRoundedBox{extents, static_cast<float>(std::min(radius, std::min(extents.w, extents.h) / 2.0))};
++}
++} // namespace
++
+ void CGlassLayerSurface::compositeAndRestore(Render::CRenderContext& ctx, PHLMONITOR monitor, float alpha, EMaskSource maskSource) {
+     // Restore the original currentFB before compositing
+     if (m_savedCurrentFB) {
+@@ -750,6 +813,13 @@ void CGlassLayerSurface::compositeAndRestore(Render::CRenderContext& ctx, PHLMON
+             // Capped so full-alpha content still gets full-strength glass.
+             coverage          = std::clamp(coverage, 0.0f, std::max(0.0f, 1.0f - maskThreshold));
+             maskInfo.coverage = coverage * std::clamp(alpha, 0.0f, 1.0f);
++
++            if (maskSource == EMaskSource::CONTOUR && m_cachedRegionSampleBox) {
++                const CBox& sampled      = *m_cachedRegionSampleBox;
++                maskInfo.regionRectCount = 1;
++                maskInfo.regionRects[0]  = {static_cast<float>(sampled.x - box.x), static_cast<float>(sampled.y - box.y),
++                                            static_cast<float>(sampled.w), static_cast<float>(sampled.h)};
++            }
+             break;
+         }
+         case EMaskSource::PROTOCOL_REGION: {
+@@ -764,6 +834,17 @@ void CGlassLayerSurface::compositeAndRestore(Render::CRenderContext& ctx, PHLMON
+             CRegion& region = m_cachedTransformedRegion;
+ 
+             const auto rects = region.getRects();
++            // One rounded box (a dock pill, a bar): the glass box is that box, so the edge, the lens and
++            // the light follow it instead of the layer's rectangle, and its corners are antialiased.
++            if (const auto rounded = roundedBoxOf(region)) {
++                maskInfo.glassBoxOffsetPx = Vector2D(rounded->box.x - box.x, rounded->box.y - box.y);
++                maskInfo.glassBoxSizePx   = Vector2D(rounded->box.w, rounded->box.h);
++                cornerRadius              = rounded->radius;
++                maskInfo.regionRectCount  = 1;
++                maskInfo.regionRects[0]   = {static_cast<float>(rounded->box.x - box.x), static_cast<float>(rounded->box.y - box.y),
++                                             static_cast<float>(rounded->box.w), static_cast<float>(rounded->box.h)};
++                break;
++            }
+             if (rects.size() <= static_cast<size_t>(GlassRenderer::MAX_REGION_RECTS)) {
+                 maskInfo.regionRectCount = static_cast<int>(rects.size());
+                 for (size_t i = 0; i < rects.size(); i++) {
+diff --git a/src/GlassLayerSurface.hpp b/src/GlassLayerSurface.hpp
+index 0c20cad..23c217a 100644
+--- a/src/GlassLayerSurface.hpp
++++ b/src/GlassLayerSurface.hpp
+@@ -112,6 +112,10 @@ class CGlassLayerSurface {
+     // any scale != 1 or monitor position != (0,0).
+     [[nodiscard]] std::optional<CBox> regionBoundingBoxGlobal() const;
+ 
++    // Whether this glass only needs the backdrop inside the client's blur region:
++    // PROTOCOL_REGION, and CONTOUR when the client sends a region too.
++    [[nodiscard]] bool limitedToRegion() const;
++
+   private:
+     PHLLSREF     m_layerSurface;
+     WP<Desktop::View::CPopup> m_popup;
+@@ -173,6 +177,12 @@ class CGlassLayerSurface {
+     // PROTOCOL_REGION mode, nullopt (the whole layer box) otherwise.
+     [[nodiscard]] std::optional<CBox> sampleRegionBox(PHLMONITOR monitor, const CBox& layerBox) const;
+ 
++    // Contour field and sample of a layer that also sends a blur region: that region's box plus
++    // CONTOUR_REGION_MARGIN_PX, snapped outward to CONTOUR_REGION_GRID_PX so a popover that grows
++    // or slides does not reallocate them on every frame.
++    static constexpr double CONTOUR_REGION_MARGIN_PX = 8.0;
++    static constexpr double CONTOUR_REGION_GRID_PX   = 64.0;
++
+     // Surface-local logical blur region intersected to the layer's own size,
+     // then scaled/translated into layerBox's pixel space —
+     // shared by regionBoundingBoxAbsolute() and compositeAndRestore()'s
+diff --git a/src/GlassRenderer.cpp b/src/GlassRenderer.cpp
+index 0a3a19e..f327b61 100644
+--- a/src/GlassRenderer.cpp
++++ b/src/GlassRenderer.cpp
+@@ -636,6 +636,7 @@ void applyGlassEffect(Render::CRenderContext& ctx,
+     if (contoured) {
+         glUniform1i(uniforms.contourTex, CONTOUR_TEXTURE_UNIT);
+         glUniform2f(uniforms.contourUVScale, static_cast<float>(mask->contourUVScale.x), static_cast<float>(mask->contourUVScale.y));
++        glUniform2f(uniforms.contourUVOffset, static_cast<float>(mask->contourUVOffset.x), static_cast<float>(mask->contourUVOffset.y));
+         glUniform1f(uniforms.contourReferencePx, mask->contourReferencePx);
+         glUniform1f(uniforms.contourReachPx, mask->contourReachPx);
+     }
+diff --git a/src/GlassRenderer.hpp b/src/GlassRenderer.hpp
+index ac21660..97d000a 100644
+--- a/src/GlassRenderer.hpp
++++ b/src/GlassRenderer.hpp
+@@ -128,6 +128,7 @@ struct SMaskInfo {
+     // glass shape (glassBox*) is ignored: the outline is the shape.
+     GLuint   contourTextureId = 0;
+     Vector2D contourUVScale{1.0, 1.0}; // box UV -> field UV
++    Vector2D contourUVOffset{0.0, 0.0}; // field UV the field starts at
+     float    contourReferencePx = 0.0f; // edge_thickness is a fraction of this
+     float    contourReachPx     = 0.0f; // where the field stops
+ };
+diff --git a/src/ShaderManager.cpp b/src/ShaderManager.cpp
+index 68ed282..090a456 100644
+--- a/src/ShaderManager.cpp
++++ b/src/ShaderManager.cpp
+@@ -91,6 +91,7 @@ bool CShaderManager::compileGlassProgram(SGlassProgram& glass, GlassFeatureMask
+     glassUniforms.frostAmount           = glGetUniformLocation(program, "frostAmount");
+     glassUniforms.contourTex            = glGetUniformLocation(program, "contourTex");
+     glassUniforms.contourUVScale        = glGetUniformLocation(program, "contourUVScale");
++    glassUniforms.contourUVOffset       = glGetUniformLocation(program, "contourUVOffset");
+     glassUniforms.contourReferencePx    = glGetUniformLocation(program, "contourReferencePx");
+     glassUniforms.contourReachPx        = glGetUniformLocation(program, "contourReachPx");
+ 
+diff --git a/src/ShaderManager.hpp b/src/ShaderManager.hpp
+index 4f22892..afbec4b 100644
+--- a/src/ShaderManager.hpp
++++ b/src/ShaderManager.hpp
+@@ -81,6 +81,7 @@ struct SGlassUniforms {
+     // GLASS_FEATURE_CONTOUR variant only.
+     GLint contourTex         = -1;
+     GLint contourUVScale     = -1;
++    GLint contourUVOffset    = -1;
+     GLint contourReferencePx = -1;
+     GLint contourReachPx     = -1;
+ };
+diff --git a/src/Shaders.hpp b/src/Shaders.hpp
+index 66ce430..19a55c2 100644
+--- a/src/Shaders.hpp
++++ b/src/Shaders.hpp
+@@ -115,6 +115,10 @@ const float LENS_IOR = 1.5;
+ const float LENS_DISPERSION = 0.25;
+ // refraction_strength that bends by exactly what Snell's law gives
+ const float LENS_REFERENCE_STRENGTH = 0.6;
++// rim light: line width in logical px, light everywhere on the edge, sheen under the line
++const float RIM_LIGHT_WIDTH = 1.3;
++const float RIM_LIGHT_FLOOR = 0.12;
++const float RIM_LIGHT_SHEEN = 0.35;
+ #endif
+ 
+ #ifdef HYPRGLASS_FEATURE_FOCUS_LIGHT
+@@ -143,7 +147,9 @@ const float FROST_DIM = 0.10;             // ... and slightly deeper, at full am
+ // Layers with mask_mode = contour: the edge follows the outline the app draws, read
+ // from a distance field (Contour.hpp) instead of the layer's rectangle.
+ uniform highp sampler2D contourTex; // r: signed distance to the outline in px (negative inside), gb: its gradient
++const float CONTOUR_THIN_PROBE_PX = 5.0; // half the thinnest pane that gets glass
+ uniform vec2 contourUVScale;      // box UV -> field UV: the field covers whole texels, the box need not
++uniform vec2 contourUVOffset;     // where the field starts, in field UV: (0, 0) unless it only covers the blur region
+ uniform float contourReferencePx; // the bezel is a fraction of this, not of the layer's short side
+ uniform float contourReachPx;     // where the field stops; the edge effects fade out before it
+ #endif
+@@ -363,6 +369,12 @@ void main() {
+             }
+             if (!insideRegion) { fragColor = surfacePixel; return; } // premultiplied, output as-is
+         } else {
++            // Contour layers that also send a blur region: the backdrop was only sampled there.
++            if (regionRectCount == 1) {
++                vec2 fromRegion = uv * fullSize - regionRects[0].xy;
++                if (fromRegion.x < 0.0 || fromRegion.y < 0.0 ||
++                    fromRegion.x > regionRects[0].z || fromRegion.y > regionRects[0].w) { fragColor = surfacePixel; return; }
++            }
+             // Below the threshold the content gets no glass but is still drawn
+             // (shadows, faint fills), like outside a region.
+             if (surfacePixel.a < maskAlphaThreshold) { fragColor = surfacePixel; return; } // premultiplied, output as-is
+@@ -379,12 +391,21 @@ void main() {
+ #ifdef HYPRGLASS_FEATURE_CONTOUR
+     // The traced outline replaces the layer box. The mask above already limits the glass
+     // to the visible content, so the outline only shapes the edge effects, not the cut.
+-    vec4  contourSample  = texture(contourTex, uv * contourUVScale);
++    vec4  contourSample  = texture(contourTex, uv * contourUVScale - contourUVOffset);
+     float cornerSdf      = contourSample.r;
+     float cornerAlpha    = 1.0;
+     float contourGradLen = length(contourSample.gb);
+     // zero where the field is flat (deep inside, or past its reach): no edge there
+     vec2  contourOutward = contourGradLen > 0.05 ? contourSample.gb / contourGradLen : vec2(0.0);
++
++    // Strokes too thin to be a pane (bare text and icons on a bar, or in a pane still fading
++    // in) get no glass: a few px further in a pane is deeper, a stroke is out the other side.
++    if (hasMask && cornerSdf > -CONTOUR_THIN_PROBE_PX) {
++        vec2  probeUV = uv - contourOutward * (CONTOUR_THIN_PROBE_PX + min(cornerSdf, 0.0)) * invFullSize;
++        float inside  = -texture(contourTex, probeUV * contourUVScale - contourUVOffset).r;
++        maskRamp *= smoothstep(0.5, 2.0, inside);
++        if (maskRamp < 0.001) { fragColor = surfacePixel; return; }
++    }
+ #else
+     float cornerSdf    = getCornerSDF(uv);
+     float cornerAlpha  = 1.0 - smoothstep(-1.5, 0.5, cornerSdf);
+@@ -461,10 +482,18 @@ void main() {
+     float lensSurfacePx = 0.0;            // glass height over the backdrop here
+     float lensCornerWeight = 1.0;
+     if (inRim) {
+-        float u    = 1.0 - rimDepthPx / bezelWidthPx; // 1 at the edge, 0 at the rim's inner side
+-        float rise = sqrt(max(1.0 - u * u, 0.0));
+-        lensSurfacePx = lensHeightPx * rise;
+-        lensNormal    = normalize(vec2(-u / bezelWidthPx, rise / max(lensHeightPx, 1e-3)));
++        // Apple Liquid Glass convex squircle profile: y(u) = H * (1 - u^4)^(1/4).
++        // C2-continuous slope at u = 0 eliminates the visible inner barrier/crease
++        // that a quarter-ellipse creates where the rim meets the flat interior.
++        float u     = 1.0 - rimDepthPx / bezelWidthPx; // 1 at the edge, 0 at the rim's inner side
++        float u2    = u * u;
++        float u3    = u2 * u;
++        float u4    = u2 * u2;
++        float rise  = pow(max(1.0 - u4, 0.0), 0.25);
++        float rise3 = rise * rise * rise;
++        // Base slab thickness + squircle dome keeps refraction monotonic to the outer edge
++        lensSurfacePx = lensHeightPx * (0.35 + 0.65 * rise);
++        lensNormal    = normalize(vec2(-u3 / bezelWidthPx, rise3 / max(lensHeightPx, 1e-3)));
+ 
+ #ifdef HYPRGLASS_FEATURE_CONTOUR
+         lensInward = inwardDir;
+@@ -620,14 +649,30 @@ void main() {
+         float reachPx = lensReflectionReachPx * tanh(min((rimDepthPx + runPx) / lensReflectionReachPx, 8.0));
+         vec4  seen    = sampleBlurred(uv - lensInward * reachPx * invFullSize);
+         // Schlick with lensReflection as the reflectance straight on (real glass: 0.04,
+-        // a thin line only), fading out across the rim so the flat centre gets no seam
++        // a thin line only), fading out smoothly across the rim so the flat centre gets no seam
+         float u        = 1.0 - rimDepthPx / bezelWidthPx;
+-        float straight = lensReflection * u;
++        float uSmooth  = u * u * (3.0 - 2.0 * u);
++        float straight = lensReflection * uSmooth;
+         float fresnel  = straight + (1.0 - straight) * pow(1.0 - clamp(lensNormal.y, 0.0, 1.0), 5.0);
+         // padding past the screen edge is cleared to transparent: mirror only what was sampled
+         float amount   = clamp(lensReflection * fresnel * seen.a * lensCornerWeight, 0.0, 1.0);
+         color = mix(color, seen.rgb / max(seen.a, 0.001), amount);
+     }
++
++    // ========================================
++    // RIM LIGHT: the polished edge catches a fixed light on the side facing it and,
++    // through the glass, on the opposite side too (iOS: top left and bottom right).
++    // A crisp line at the very edge over a short sheen that follows the bezel slope.
++    // ========================================
++    if (specularStrength > 0.001 && inRim) {
++        float facingL  = dot(-lensInward, lightDir(specularAngle));
++        float lobe     = facingL * facingL * abs(facingL) * (facingL > 0.0 ? 1.0 : 0.7);
++        float depthLog = rimDepthPx / max(monitorScale, 0.001);
++        float line     = exp(-depthLog * depthLog / (RIM_LIGHT_WIDTH * RIM_LIGHT_WIDTH));
++        float slope    = 1.0 - clamp(lensNormal.y, 0.0, 1.0);
++        float light    = specularStrength * lensCornerWeight * (RIM_LIGHT_FLOOR + lobe) * (line + RIM_LIGHT_SHEEN * slope);
++        color += (1.0 - color) * clamp(light, 0.0, 1.0);
++    }
+ #endif
+ 
+     // grain-free copy for the rim tints, so the grain does not speckle their hue

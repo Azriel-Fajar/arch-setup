@@ -213,17 +213,19 @@ EOF
     done
 
     # HyprGlass: the fork (MacShell shape maps + rim refraction) when its hyprpm.toml pins this Hyprland,
-    # else upstream at its pin. plugins.lua loads the fork's .so first, then upstream's.
+    # else upstream at its pin plus patches/hyprglass-macshell.patch. plugins.lua loads the fork's .so first, then upstream's.
     local hl_commit headers=/var/cache/hyprpm/$USER/headersRoot/share/pkgconfig
     hl_commit=$(hyprctl version -j | jq -r .commit)
 
     log "Building HyprGlass fork"
     local src=$HOME/.local/src/HyprGlass dest=$HOME/.local/share/hyprglass-macshell
     clone_or_pull "$HYPRGLASS_URL" "$HYPRGLASS_BRANCH" "$src"
-    if grep -q "\"$hl_commit\"" "$src/hyprpm.toml" && PKG_CONFIG_PATH=$headers make -C "$src"; then
+    # other branches carry upstream's pins too, so only the fork's own branch counts
+    if [ "$(git -C "$src" branch --show-current)" = "$HYPRGLASS_BRANCH" ] &&
+        grep -q "\"$hl_commit\"" "$src/hyprpm.toml" && PKG_CONFIG_PATH=$headers make -C "$src"; then
         install_so "$src/hyprglass.so" "$dest"
     else
-        warn "The HyprGlass fork has no pin for this Hyprland ($hl_commit); using upstream HyprGlass (no rim refraction)."
+        warn "The HyprGlass fork (branch $HYPRGLASS_BRANCH) has no pin for this Hyprland ($hl_commit); using patched upstream HyprGlass."
         warn "To bring the fork back: rebase branch $HYPRGLASS_BRANCH onto upstream, add the pin to hyprpm.toml, re-run this."
         rm -f "$dest/hyprglass.so"
 
@@ -235,8 +237,22 @@ EOF
         local pin
         pin=$(git -C "$src" show origin/main:hyprpm.toml | grep -oE "\"$hl_commit\", *\"[0-9a-f]+\"" | grep -oE '[0-9a-f]{40}' | tail -1)
         [ -n "$pin" ] || die "Upstream HyprGlass has no pin for Hyprland $hl_commit yet; try again after it's released"
+        # drop our patch from the last run; anything else that was edited there is stashed, not lost
+        local patch=$REPO/patches/hyprglass-macshell.patch
+        git -C "$src" apply -R "$patch" 2>/dev/null || true
+        if [ -n "$(git -C "$src" status --porcelain -uno)" ]; then
+            git -C "$src" stash push -q -m "install.sh $(date +%F-%H%M%S)"
+            warn "$src had local edits; they are in its git stash"
+        fi
         git -C "$src" checkout -q "$pin"
-        PKG_CONFIG_PATH=$headers make -C "$src" || die "Upstream HyprGlass build failed"
+        # clean: make doesn't notice new Hyprland headers
+        make -C "$src" clean >/dev/null
+        if ! { git -C "$src" apply "$patch" && PKG_CONFIG_PATH=$headers make -j"$(nproc)" -C "$src"; }; then
+            warn "$patch doesn't fit HyprGlass $pin; building it unpatched (plainer glass edges)."
+            git -C "$src" checkout -q -f "$pin"
+            make -C "$src" clean >/dev/null
+            PKG_CONFIG_PATH=$headers make -j"$(nproc)" -C "$src" || die "Upstream HyprGlass build failed"
+        fi
         install_so "$src/hyprglass.so" "$HOME/.local/share/hyprglass"
     fi
 

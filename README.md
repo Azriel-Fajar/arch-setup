@@ -35,7 +35,7 @@ Run any of them on their own: `./install.sh rice dev`. All are safe to re-run.
 | `rice`     | Links `hypr`, `macbar`, `macdock`, `matugen`, `rofi`, `kitty`, `wlogout`, `gtk-3.0`, `mako`, `environment.d`; clones the [MacShell fork](https://github.com/Azriel-Fajar/MacShell/tree/azriel); installs the Bibata hyprcursor and builds the [MacOS-Like](https://github.com/Scrimas/MacOS-Like) icon theme; makes a default wallpaper and generates colors |
 | `system`   | User groups, zram, SDDM `macos` theme, enables NetworkManager, bluetooth, power-profiles-daemon, avahi, timesyncd, fstrim, sddm |
 | `dev`      | Links `.bashrc`, `.bash_profile`, `.zshrc`, `.blerc`, starship, atuin, Thunar, `mimeapps.list`; npm globals into `~/.npm-global` (Claude Code etc.); sets git name/email |
-| `plugins`  | From inside Hyprland only: hyprpm plugins (hyprbars, hyprfocus, Hyprspace, dynamic-cursors) and builds the [HyprGlass fork](https://github.com/Azriel-Fajar/hyprglass/tree/macshell), or [upstream HyprGlass](https://github.com/hyprnux/hyprglass) when the fork has no pin for your Hyprland. `plugins.lua` loads them all |
+| `plugins`  | From inside Hyprland only: hyprpm plugins (hyprbars, hyprfocus, Hyprspace, dynamic-cursors) and builds the [HyprGlass fork](https://github.com/Azriel-Fajar/hyprglass/tree/macshell), or [upstream HyprGlass](https://github.com/hyprnux/hyprglass) with `patches/hyprglass-macshell.patch` when the fork has no pin for your Hyprland. `plugins.lua` loads them all |
 
 Existing configs are moved to `~/.config-backup-<date>/` before linking.
 
@@ -56,8 +56,11 @@ Existing configs are moved to `~/.config-backup-<date>/` before linking.
 - Some configs assume user `azriel` with uid 1000 (`/home/azriel` in `hyprlock.conf`,
   `macbar`/`macdock` `settings.json`). The script warns if yours differ.
 - The HyprGlass fork targets Hyprland 0.56.2. On a newer Hyprland, `./install.sh plugins`
-  builds upstream HyprGlass instead (same glass, but no rim refraction). To get the fork
-  back, rebase branch `macshell` onto upstream and add the pin to its `hyprpm.toml`.
+  builds upstream HyprGlass with `patches/hyprglass-macshell.patch` instead (lens edge, rim
+  light, glass only inside the shapes MacShell draws). The patch fits HyprGlass v1.2.0 and
+  v1.3.0; if it stops applying, the script warns and builds upstream unpatched. After editing
+  `~/.local/src/hyprglass-upstream`, save the change with
+  `git -C ~/.local/src/hyprglass-upstream diff > patches/hyprglass-macshell.patch`.
 - `hyprlock.conf` uses a video background at `~/Videos/wallpaper_1080p.mp4`.
 
 ## Updating the repo from this machine

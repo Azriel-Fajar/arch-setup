@@ -28,7 +28,7 @@ load(HYPRPM .. "/hyprland-plugins/hyprbars.so")
 load(HYPRPM .. "/hyprland-plugins/hyprfocus.so")
 load(HYPRPM .. "/Hyprspace/Hyprspace.so")
 load(HYPRPM .. "/dynamic-cursors/dynamic-cursors.so")
--- the fork when it's built for this Hyprland, else upstream HyprGlass (install.sh plugins builds both)
+-- the fork when it's built for this Hyprland, else patched upstream HyprGlass (install.sh plugins builds either)
 local FORK_SO = HOME .. "/.local/share/hyprglass-macshell/hyprglass.so"
 local GLASS_IS_FORK = load(FORK_SO, HOME .. "/.local/share/hyprglass/hyprglass.so", HYPRPM .. "/HyprGlass/hyprglass.so") == FORK_SO
 
@@ -159,7 +159,7 @@ if hl.plugin.hyprglass then
     -- menus, Control Center, Spotlight: Apple's frostier "regular" glass so their text stays readable
     -- edge_thickness_px: a fixed rim, so the small workspace pill gets the same edge as a big menu
     -- lens rim (squircle bezel + Snell refraction) with a light on the top-left and bottom-right edge, like iOS.
-    -- Needs the patched ~/.local/src/hyprglass-upstream (src/Shaders.hpp LENS EDGE + RIM LIGHT)
+    -- Needs patches/hyprglass-macshell.patch (arch-setup) on upstream HyprGlass (src/Shaders.hpp LENS EDGE + RIM LIGHT)
     hg.preset("macshellpanel", { inherits = "macshell", blur_strength = 0.2, blur_iterations = 1, edge_thickness_px = 20,
         edge_height = 28, refraction_strength = 0.9, chromatic_aberration = 0.2, fresnel_reflection = 0.25,
         bevel_strength = 0.12, specular_strength = 0.55, specular_angle = -45 })
@@ -197,7 +197,7 @@ if hl.plugin.hyprglass then
             },
         } } })
     else
-        -- Upstream HyprGlass: no rim refraction; `contour` gives each shape MacShell draws its own glass
+        -- Patched upstream HyprGlass: `contour` gives each shape MacShell draws its own glass
         -- (the fork's shape maps). Bar and Dock send their exact shape (ext-background-effect): region.
         hg.layer("waybar")
         hg.layer("rofi")
