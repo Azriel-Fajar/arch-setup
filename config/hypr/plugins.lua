@@ -158,11 +158,11 @@ if hl.plugin.hyprglass then
     hg.preset("macshellbar", { inherits = "macshell", blur_strength = 0.1 })
     -- menus, Control Center, Spotlight: Apple's frostier "regular" glass so their text stays readable
     -- edge_thickness_px: a fixed rim, so the small workspace pill gets the same edge as a big menu
-    -- wide lens rim + bright bevel = Apple's thick-glass edge (the fork's displacement rim is gone on upstream)
-    -- squircle bezel + rim light live in the shader (~/.local/src/HyprGlass, src/Shaders.hpp LENS EDGE)
+    -- lens rim (squircle bezel + Snell refraction) with a light on the top-left and bottom-right edge, like iOS.
+    -- Needs the patched ~/.local/src/hyprglass-upstream (src/Shaders.hpp LENS EDGE + RIM LIGHT)
     hg.preset("macshellpanel", { inherits = "macshell", blur_strength = 0.2, blur_iterations = 1, edge_thickness_px = 20,
-        edge_height = 24, refraction_strength = 0.72, chromatic_aberration = 0.28, fresnel_reflection = 0.18,
-        bevel_strength = 0.55, specular_strength = 0.55, specular_angle = -45 })
+        edge_height = 28, refraction_strength = 0.9, chromatic_aberration = 0.2, fresnel_reflection = 0.25,
+        bevel_strength = 0.12, specular_strength = 0.55, specular_angle = -45 })
 
     -- MacShell layers: menu bar (macbarbg), Dock, popovers/menus/Control Center (macbar), Spotlight (macspot),
     -- Alt+Tab switcher (macswitch), wallpaper picker (macwall)
@@ -202,14 +202,12 @@ if hl.plugin.hyprglass then
         hg.layer("waybar")
         hg.layer("rofi")
         hg.layer("macbarbg",  { preset = "macshellbar",   mask_mode = "region" })
-        hg.layer("macdock",   { preset = "macshell",      mask_mode = "region" })
-        -- macbar (MacShell): upstream's region mode glasses the region's whole bounding box (workspace pill to
-        -- Control Center = one big blurred rectangle), and contour bloats round shapes (circles turn into eggs).
-        -- alpha follows exactly what MacShell draws; the tiles' fill is ~0.10 alpha, hence the low threshold.
-        hg.layer("macbar",    { preset = "macshellpanel", mask_mode = "alpha", mask_threshold = 0.03, mask_feather = 0.05 })
-        hg.layer("macspot",   { preset = "macshellpanel", mask_mode = "contour", mask_threshold = 0.08 })
-        hg.layer("macswitch", { preset = "macshellpanel", mask_mode = "contour", mask_threshold = 0.08 })
-        hg.layer("macwall",   { preset = "macshellpanel", mask_mode = "contour", mask_threshold = 0.08 })
-        hg.layer("macwidgets", { preset = "macshellpanel", mask_mode = "contour", mask_threshold = 0.08 })
+        hg.layer("macdock",   { preset = "macshellpanel", mask_mode = "region" })
+        -- contour: every tile, menu and popover gets its own lens edge. The patched build only samples and shades
+        -- inside the region MacShell sends (open popovers), and skips strokes as thin as the bar's text.
+        -- Low threshold: the panes' fill is ~0.10 alpha, and has to count while it is still fading in.
+        for _, ns in ipairs({ "macbar", "macspot", "macswitch", "macwall", "macwidgets" }) do
+            hg.layer(ns, { preset = "macshellpanel", mask_mode = "contour", mask_threshold = 0.015, mask_feather = 0.05 })
+        end
     end
 end
