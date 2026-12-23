@@ -33,13 +33,12 @@ gaps_out() { hyprctl getoption general:gaps_out -j | jq -r '.css // .custom // (
 # border and the hyprbars title bar. A maximized window fills exactly this box (callers
 # pass $2 = max for it; the menu bar stays visible, so it's the same box).
 workarea() {
-    local gap bs bar
-    gap=$(gaps_out)
-    bs=$(hyprctl getoption general:border_size -j | jq '.int // 2')
-    bar=$(hyprctl getoption plugin:hyprbars:bar_height -j 2>/dev/null | jq '.int // 28' 2>/dev/null || echo 28)
     local out
-    out=$(hyprctl monitors -j | jq -r --argjson id "$1" --argjson g "$gap" --argjson b "$bs" --argjson t "$bar" --arg mode "${2:-}" '
-        .[] | select(.id == $id) | .scale as $s | .reserved as $r |
+    # one hyprctl + one jq; the bar height comes last: without hyprbars its reply isn't JSON (28 then)
+    out=$(hyprctl --batch -j 'monitors ; getoption general:gaps_out ; getoption general:border_size ; getoption plugin:hyprbars:bar_height' 2>/dev/null |
+        jq -nr --argjson id "$1" 'input as $mons | input as $gaps | input as $bs | (try input catch {}) as $bar |
+        ($gaps | .css // .custom // (.int | tostring) | split(" ")[0]) as $g | ($bs.int // 2) as $b | ($bar.int // 28) as $t |
+        $mons[] | select(.id == $id) | .scale as $s | .reserved as $r |
         (if .transform % 2 == 1 then [.height, .width] else [.width, .height] end | map(. / $s | floor)) as [$w, $h] |
         "\($r[1]) \(.x) \(.y) \($w) \($h) \($r[0]) \($r[2]) \($r[3]) \($g) \($b) \($t)"')
     [ -z "$out" ] && return
@@ -325,6 +324,20 @@ on_close() {
     restore_del "$a"
 }
 
+# Once a second: refresh the snapshot and the Dock, but only when a window or monitor really changed.
+# Titles and focus order are left out (spinners in a title change all the time).
+poll() {
+    local now last="" nap
+    exec {nap}<> <(:)  # `read -t` on an empty pipe sleeps without starting a process
+    while :; do
+        read -rt 1 -u "$nap"
+        now=$(hyprctl --batch -j 'clients ; activewindow ; monitors' | grep -vE '"(title|initialTitle|focusHistoryID)":')
+        [ "$now" = "$last" ] && continue
+        last=$now
+        snapshot; bar_sync
+    done
+}
+
 daemon() {
     exec 9> "$RUN/daemon.lock"
     flock -n 9 || exit 0
@@ -347,7 +360,7 @@ daemon() {
     rm -f "$RUN/bar"
     snapshot; bar_sync
     # the poller also catches a maximized window dragged away (no event for that)
-    (exec 9>&-; while sleep 1; do snapshot; bar_sync; done) &
+    (exec 9>&-; poll) &
     local poller=$!
     # left button press/release straight from the input devices, for drag snap
     (exec 9>&-; stdbuf -oL libinput debug-events --enable-tap --enable-drag 2>/dev/null |

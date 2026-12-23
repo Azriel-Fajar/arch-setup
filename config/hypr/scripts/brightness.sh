@@ -3,9 +3,9 @@
 # Usage: brightness.sh up | down | set <0..1>
 set -euo pipefail
 
-MAX=$(brightnessctl m 2>/dev/null || echo 0)
-CUR=$(brightnessctl g 2>/dev/null || echo 0)
-[ "$MAX" -gt 0 ] || exit 0
+# device,class,current,percent,max
+IFS=, read -r _ _ CUR _ MAX < <(brightnessctl -m 2>/dev/null) || exit 0
+[ "${MAX:-0}" -gt 0 ] || exit 0
 
 # Minimum raw brightness (~0.025% of max, at least 5 on 19393-step Intel backlight) — ultra dim, never black/off
 MIN=$(( MAX / 4000 ))
