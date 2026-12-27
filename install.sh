@@ -158,6 +158,15 @@ zram-size = min(ram / 2, 4096)
 compression-algorithm = zstd
 EOF
 
+    if [ -e /proc/acpi/ibm/fan ]; then
+        log "ThinkPad fan control (MacShell fan button, needs a reboot)"
+        echo 'options thinkpad_acpi fan_control=1' | sudo tee /etc/modprobe.d/thinkpad-fan.conf >/dev/null
+        sudo mkinitcpio -P || warn "initramfs rebuild failed, run: sudo mkinitcpio -P"  # thinkpad_acpi loads from the initramfs
+        sudo tee /etc/udev/rules.d/99-thinkpad-fan.rules >/dev/null <<'EOF'
+ACTION=="add", SUBSYSTEM=="hwmon", ATTR{name}=="thinkpad", RUN+="/bin/sh -c 'chgrp wheel /sys%p/pwm1 /sys%p/pwm1_enable; chmod g+w /sys%p/pwm1 /sys%p/pwm1_enable'"
+EOF
+    fi
+
     log "SDDM macos theme"
     # sddm/install.sh backs up the existing theme.conf, so one must exist
     sudo install -d /etc/sddm.conf.d
