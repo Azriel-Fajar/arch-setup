@@ -8,7 +8,7 @@
 #   winctl.sh up              maximize active window
 #   winctl.sh down            restore if maximized/snapped, else minimize
 #   winctl.sh snap l|r|tl|tr|bl|br   snap active window to a half or quarter
-#   winctl.sh desk up|down|toggle   overview / show desktop (4-finger swipes, Super+Tab)
+#   winctl.sh desk up|down    bring back hidden windows (fails if there are none) / show desktop (3-finger swipes)
 #   winctl.sh focus ADDR WS   focus a window, workspace switch without animation (Alt+Tab)
 RUN="$XDG_RUNTIME_DIR/hypr-winctl"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/hypr/winstate.json"
@@ -24,7 +24,6 @@ mkdir -p "$RUN" "${STATE%/*}"
 # Hyprland 0.55+ is driven in Lua: `hyprctl dispatch` takes hl.dsp.* expressions, the old strings fail
 dsp() { hyprctl dispatch "$1" > /dev/null; }
 lua() { hyprctl eval "$1" > /dev/null; }
-gaps_out() { hyprctl getoption general:gaps_out -j | jq -r '.css // .custom // (.int|tostring)' | awk '{print $1}'; }
 [ -s "$STATE" ] || echo '{}' > "$STATE"
 [ -s "$RESTORE" ] || echo '{}' > "$RESTORE"
 [ -s "$CACHE" ] || echo '{}' > "$CACHE"
@@ -105,12 +104,12 @@ restore_del() { jq --arg a "$1" 'del(.[$a])' "$RESTORE" > "$RESTORE.tmp" && mv "
 load_active() {
     local j
     j=$(hyprctl activewindow -j)
-    [ "$(jq -r '.address // empty' <<< "$j")" ] || exit 0
-    read -r A X Y W H MON FS FLOAT < <(jq -r '"\(.address) \(.at[0]) \(.at[1]) \(.size[0]) \(.size[1]) \(.monitor) \(.fullscreen) \(.floating)"' <<< "$j")
+    read -r A X Y W H MON FS FLOAT < <(jq -r 'select(.address) | "\(.address) \(.at[0]) \(.at[1]) \(.size[0]) \(.size[1]) \(.monitor) \(.fullscreen) \(.floating)"' <<< "$j")
+    [ -n "$A" ] || exit 0
     if [ "$FS" != 0 ]; then dsp "hl.dsp.window.fullscreen_state({ internal = 0, client = 0, action = 'set' })"; fi
     if [ "$FLOAT" != true ]; then dsp "hl.dsp.window.float({ action = 'set', window = 'address:$A' })"; fi
     read -r WX WY WW WH < <(workarea "$MON")
-    read -r MX MY MW MH < <(workarea "$MON" max)
+    MX=$WX MY=$WY MW=$WW MH=$WH  # same box, see workarea
 }
 active_is_max() { is_max "$X" "$Y" "$W" "$H" "$MX" "$MY" "$MW" "$MH"; }
 
@@ -131,14 +130,14 @@ restore() {
     setgeom "$A" $g
 }
 
-# Window geometry "x y w h" for snap zone $1 (l r tl tr bl br max) on monitor $2
+# Window geometry "x y w h" for snap zone $1 (l r tl tr bl br max) on monitor $2 ($3 = its work area, if known)
 snap_geom() {
     local wx wy ww wh bs gap bar half hh
     [ "$1" = max ] && { workarea "$2" max; return; }
-    read -r wx wy ww wh < <(workarea "$2")
-    bs=$(hyprctl getoption general:border_size -j | jq '.int // 2')
-    gap=$(gaps_out)
-    bar=$(hyprctl getoption plugin:hyprbars:bar_height -j 2>/dev/null | jq '.int // 28' 2>/dev/null || echo 28)
+    read -r wx wy ww wh < <([ -n "$3" ] && echo "$3" || workarea "$2")
+    read -r bs gap bar < <(hyprctl --batch -j 'getoption general:border_size ; getoption general:gaps_out ; getoption plugin:hyprbars:bar_height' 2>/dev/null |
+        jq -nr 'input as $bs | input as $gaps | (try input catch {}) as $bar |
+        "\($bs.int // 2) \($gaps | .css // .custom // (.int | tostring) | split(" ")[0]) \($bar.int // 28)"')
     half=$(((ww - 2 * bs - gap) / 2))
     hh=$(((wh - 2 * bs - gap - bar) / 2))  # quarter height: the lower window has its own title bar
     case $1 in
@@ -153,7 +152,7 @@ snap_geom() {
 
 snap() {
     active_is_max || [ -n "$(restore_get "$A")" ] || restore_set "$A" "$X" "$Y" "$W" "$H"
-    setgeom "$A" $(snap_geom "$1" "$MON")
+    setgeom "$A" $(snap_geom "$1" "$MON" "$WX $WY $WW $WH")
 }
 
 # ---- drag snap (Windows Aero Snap) ------------------------------------------
@@ -439,18 +438,17 @@ desk() {
     ws=$(hyprctl activeworkspace -j | jq .id)
     flag="$RUN/desk-$ws"
     case $1 in
-        toggle) ;;  # Hyprspace overview disabled (MacExpose replaces it)
-        up)
-            if [ -f "$flag" ]; then  # desktop shown: bring the windows back
-                rm -f "$flag"
-                for a in $(hyprctl clients -j | jq -r --arg w "special:desk$ws" '.[] | select(.workspace.name == $w) | .address'); do
-                    dsp "hl.dsp.window.move({ workspace = '$ws', follow = false, window = 'address:$a' })"
-                done
-            fi ;;  # no desk flag: nothing to restore (Hyprspace overview disabled)
+        up)  # desktop shown: bring the windows back, then focus the last used one
+            rm -f "$flag"
+            local back cmd=""
+            back=$(hyprctl clients -j | jq -r --arg w "special:desk$ws" '[.[] | select(.workspace.name == $w)] | sort_by(-.focusHistoryID)[].address')
+            [ -z "$back" ] && return 1
+            for a in $back; do cmd+="hl.dispatch(hl.dsp.window.move({ workspace = '$ws', follow = false, window = 'address:$a' })); "; done
+            lua "${cmd}hl.dispatch(hl.dsp.focus({ window = 'address:$a' })); hl.dispatch(hl.dsp.window.alter_zorder({ mode = 'top' }))" ;;
         down)
             if [ -f "$RUN/overview" ]; then
                 rm -f "$RUN/overview"; lua "hl.plugin.overview.close()"
-            elif [ ! -f "$flag" ]; then  # show desktop: park this workspace's windows
+            else  # show desktop: park this workspace's windows (the flag may be left over from an earlier time)
                 local addrs
                 addrs=$(hyprctl clients -j | jq -r --argjson w "$ws" '.[] | select(.workspace.id == $w) | .address')
                 [ -z "$addrs" ] && return
@@ -471,7 +469,7 @@ case $1 in
             else ~/.config/hypr/scripts/minimize.sh; fi
             bar_sync ;;
     snap)   load_active; snap "$2"; bar_sync ;;
-    desk)   desk "$2"; bar_sync ;;
+    desk)   desk "$2" || exit 1; bar_sync ;;
     focus)  focus "$2" "$3"; bar_sync ;;
     *)      sed -n '2,13p' "$0"; exit 1 ;;
 esac

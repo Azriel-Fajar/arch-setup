@@ -143,7 +143,7 @@ hl.config({
 -- 3-finger swipe left/right switches workspace; up brings back windows hidden by swipe down, else opens MacExpose (apps/workspaces), down closes it or shows desktop
 hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
 hl.gesture({ fingers = 3, direction = "up",   action = function()
-    hl.exec_cmd("sh -c 'if [ -f \"${XDG_RUNTIME_DIR:-/tmp}/hypr-winctl/desk-$(hyprctl activeworkspace -j | jq .id)\" ]; then " .. WINCTL .. " desk up; else qs -c MacShell ipc call expose open; fi'")
+    hl.exec_cmd("sh -c '" .. WINCTL .. " desk up || qs -c MacShell ipc call expose open'")
 end })
 hl.gesture({ fingers = 3, direction = "down", action = function()
     hl.exec_cmd("sh -c 'if [ -f \"${XDG_RUNTIME_DIR:-/tmp}/hypr-winctl/expose\" ]; then qs -c MacShell ipc call expose close; else " .. WINCTL .. " desk down; fi'")
@@ -168,7 +168,7 @@ hl.bind(mod .. " + T",      exec(WINCTL .. " max"))
 hl.bind(mod .. " + F",      hl.dsp.window.fullscreen())
 hl.bind(mod .. " + D",      hl.dsp.focus({ workspace = "empty" }))
 hl.bind(mod .. " + L",      exec("hyprlock"))
-hl.bind(mod .. " + Tab",    exec(WINCTL .. " desk toggle"))
+hl.bind(mod .. " + Tab",    qs("expose toggle"))
 
 -- MacShell: Spotlight on a lone Super tap, emoji, Alt+Tab switcher, wallpapers, clipboard
 hl.bind(mod .. " + SUPER_L",    qs("spotlight toggle"), { release = true })
@@ -229,6 +229,14 @@ for i = 1, 10 do
     hl.bind(mod .. " + " .. key,             hl.dsp.focus({ workspace = tostring(i) }))
     hl.bind(mod .. " + SHIFT + " .. key,     hl.dsp.window.move({ workspace = tostring(i) }))
 end
+
+-- Previous / next workspace, empty ones included; with Shift the window comes along. Super + mouse wheel does the same.
+hl.bind(mod .. " + Page_Up",           hl.dsp.focus({ workspace = "r-1" }))
+hl.bind(mod .. " + Page_Down",         hl.dsp.focus({ workspace = "r+1" }))
+hl.bind(mod .. " + SHIFT + Page_Up",   hl.dsp.window.move({ workspace = "r-1" }))
+hl.bind(mod .. " + SHIFT + Page_Down", hl.dsp.window.move({ workspace = "r+1" }))
+hl.bind(mod .. " + mouse_up",          hl.dsp.focus({ workspace = "r-1" }))
+hl.bind(mod .. " + mouse_down",        hl.dsp.focus({ workspace = "r+1" }))
 
 -- Display management (Super+P opens Windows-style Project & Wireless Cast popover)
 hl.bind(mod .. " + P",         qs("display toggle"))
