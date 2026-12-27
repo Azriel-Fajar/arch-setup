@@ -35,7 +35,7 @@ image/x-xcf=org.kde.gwenview.desktop
 image/openraster=org.kde.gwenview.desktop
 image/svg+xml=org.kde.gwenview.desktop
 image/svg+xml-compressed=org.kde.gwenview.desktop
-x-scheme-handler/antigravity=antigravity.desktop
+x-scheme-handler/antigravity=antigravity-app.desktop
 text/plain=com.microsoft.VSCode.desktop
 x-scheme-handler/t3code=com.t3tools.T3Code.desktop
 
@@ -44,5 +44,5 @@ text/x-csrc=code.desktop;
 text/css=code.desktop;
 application/x-zerosize=code.desktop;
 application/zip=org.kde.dolphin.desktop;nemo.desktop;
-x-scheme-handler/antigravity=antigravity.desktop;
+x-scheme-handler/antigravity=antigravity.desktop;antigravity-app.desktop;
 text/plain=com.microsoft.VSCode.desktop;
