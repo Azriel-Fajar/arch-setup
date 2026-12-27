@@ -23,6 +23,8 @@ mirror)
     EXT=$(external)
     [ -z "$EXT" ] && { notify "No external display connected"; exit 0; }
     apply "output = '$EXT', mode = 'preferred', position = '0x0', scale = 1, mirror = '$INTERNAL'"
+    # Reload turns the internal panel back on if "external" had disabled it.
+    hyprctl reload >/dev/null
     notify "Mirroring $INTERNAL to $EXT"
     ;;
 extend)
@@ -33,7 +35,9 @@ extend)
         '.[] | select(.name == $int) | .width')
     # Skip when already extended: no reload, no flicker on the external display.
     MIRRORED=$(hyprctl -j monitors all | jq -r --arg ext "$EXT" '.[] | select(.name == $ext) | .mirrorOf')
-    [ "$MIRRORED" = "none" ] && { notify "Already extended"; exit 0; }
+    # A display turned off by internal/external also reports mirrorOf "none".
+    OFF=$(hyprctl -j monitors all | jq 'any(.[]; .disabled)')
+    [ "$MIRRORED" = "none" ] && [ "$OFF" = "false" ] && { notify "Already extended"; exit 0; }
     apply "output = '$EXT', mode = '1920x1080@60', position = '${WIDTH}x0', scale = 1"
     # eval alone doesn't drop an active mirror; reload (override file is kept) does.
     hyprctl reload
@@ -44,7 +48,7 @@ internal)
     if [ -n "$EXT" ]; then
         cat > "$OVERRIDE" <<EOF
 hl.monitor({ output = '$INTERNAL', mode = 'preferred', position = '0x0', scale = 1 })
-hl.monitor({ output = '$EXT', disable = true })
+hl.monitor({ output = '$EXT', disabled = true })
 EOF
         hyprctl reload >/dev/null
     fi
@@ -55,7 +59,7 @@ external)
     [ -z "$EXT" ] && { notify "No external display connected"; exit 0; }
     cat > "$OVERRIDE" <<EOF
 hl.monitor({ output = '$EXT', mode = 'preferred', position = '0x0', scale = 1 })
-hl.monitor({ output = '$INTERNAL', disable = true })
+hl.monitor({ output = '$INTERNAL', disabled = true })
 EOF
     hyprctl reload >/dev/null
     notify "Second screen only ($EXT)"
